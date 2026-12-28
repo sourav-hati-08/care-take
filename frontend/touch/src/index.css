@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+@theme {
+  /* Typography tokens from STYLE.md */
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-serif: "Playfair Display", Georgia, serif;
+
+  /* Brand & surface palette (light mode only for v1) */
+  --color-cream: #faf8f5;
+  --color-surface: #ffffff;
+  --color-sand: #f2ece6;
+  --color-stone-border: #e6dfd7;
+  --color-ink: #1f1d1b;
+  --color-ink-muted: #655d56;
+  --color-brand: #9d4e5a;
+  --color-brand-dark: #823d48;
+  --color-brand-soft: #f9eff0;
+
+  /* Semantic status palette */
+  --color-status-booked-bg: #fef6e7;
+  --color-status-booked-text: #9a5b13;
+  --color-status-booked-border: #f5dfb0;
+  --color-status-success-bg: #edf7f1;
+  --color-status-success-text: #226341;
+  --color-status-success-border: #c7e6d3;
+  --color-status-danger-bg: #fdf0f0;
+  --color-status-danger-text: #9b2c2c;
+  --color-status-danger-border: #f4cccc;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--color-cream);
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--color-cream);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2 {
+    font-family: var(--font-serif);
+    color: var(--color-ink);
+  }
+
+  h3 {
+    font-family: var(--font-sans);
+    color: var(--color-ink);
+  }
+}
