@@ -1,59 +1,93 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import {
-  ArrowRight,
-  Clock,
-  IndianRupee,
-  Sparkles,
-} from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { ArrowRight, IndianRupee, Sparkles } from 'lucide-react'
 import Alert from '../components/Alert'
-import ImageWithFallback from '../components/ImageWithFallback'
 import LoadingSpinner from '../components/LoadingSpinner'
-import {
-  ADVISOR_EXAMPLE_PROMPTS,
-  getSimulatedRecommendations,
-} from '../data/mockBookingData'
-import { formatCurrencyINR, formatDuration } from '../utils/format'
+import ServiceCard from '../components/ServiceCard'
+import { useAuth } from '../context/useAuth'
+import { requestServiceRecommendations } from '../api/advisor'
+import { parseApiError } from '../api/errors'
+import { formatCurrencyINR } from '../utils/format'
 
-const MIN_PROMPT_LENGTH = 10
-const MAX_PROMPT_LENGTH = 500
+const MAX_REQUIREMENTS_LENGTH = 500
+
+const EXAMPLES = [
+  {
+    label: 'Event skin refresh',
+    requirements: 'I have a family event this weekend and want gentle skincare for fresh, hydrated skin.',
+    budget: 1000,
+  },
+  {
+    label: 'Hair and relaxation',
+    requirements: 'I would like a fresh haircut and a relaxing salon service after a busy week.',
+    budget: 1200,
+  },
+  {
+    label: 'Hand and foot care',
+    requirements: 'I want neat hands and feet before an upcoming trip.',
+    budget: 1100,
+  },
+  {
+    label: 'A quick visit',
+    requirements: 'Suggest one simple grooming service for a short visit.',
+    budget: 500,
+  },
+]
+
+const inputClass = 'w-full rounded-xl border border-stone-border bg-white px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30'
 
 export default function AdvisorPage() {
-  const [prompt, setPrompt] = useState('')
+  const navigate = useNavigate()
+  const { user, loading: authLoading } = useAuth()
+  const [requirements, setRequirements] = useState('')
   const [budget, setBudget] = useState('')
   const [errors, setErrors] = useState({})
-  const [isLoading, setIsLoading] = useState(false)
+  const [requestError, setRequestError] = useState('')
+  const [isMatching, setIsMatching] = useState(false)
   const [result, setResult] = useState(null)
 
-  const applySuggestion = (suggestion) => {
-    setPrompt(suggestion.prompt)
-    setBudget(String(suggestion.budget))
+  function applyExample(example) {
+    setRequirements(example.requirements)
+    setBudget(String(example.budget))
     setErrors({})
+    setRequestError('')
     setResult(null)
   }
 
-  const validate = () => {
+  function validate() {
     const nextErrors = {}
-    const trimmedPrompt = prompt.trim()
+    const trimmedRequirements = requirements.trim()
+    const numericBudget = Number(budget)
 
-    if (trimmedPrompt.length < MIN_PROMPT_LENGTH) {
-      nextErrors.prompt = `Please describe your needs in at least ${MIN_PROMPT_LENGTH} characters.`
-    } else if (trimmedPrompt.length > MAX_PROMPT_LENGTH) {
-      nextErrors.prompt = `Please keep your description under ${MAX_PROMPT_LENGTH} characters.`
+    if (!trimmedRequirements) {
+      nextErrors.requirements = 'Please describe what you are looking for.'
+    } else if (trimmedRequirements.length > MAX_REQUIREMENTS_LENGTH) {
+      nextErrors.requirements = `Please keep your requirements under ${MAX_REQUIREMENTS_LENGTH} characters.`
     }
 
-    const numericBudget = Number(budget)
     if (!budget.trim()) {
       nextErrors.budget = 'Please enter your total budget in INR.'
-    } else if (!Number.isInteger(numericBudget) || numericBudget < 1) {
-      nextErrors.budget = 'Budget must be a whole number greater than 0.'
+    } else if (!Number.isInteger(numericBudget) || numericBudget <= 0) {
+      nextErrors.budget = 'Budget must be a whole number greater than ₹0.'
     }
 
     return nextErrors
   }
 
-  const handleSubmit = (event) => {
+  async function handleSubmit(event) {
     event.preventDefault()
+    if (isMatching || authLoading) return
+
+    if (!user) {
+      navigate('/login', { state: { from: '/advisor' } })
+      return
+    }
+
+    if (user.role !== 'customer') {
+      setRequestError('AI recommendations are available to customer accounts. Please sign in with a customer account.')
+      return
+    }
+
     const nextErrors = validate()
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors)
@@ -61,115 +95,118 @@ export default function AdvisorPage() {
     }
 
     setErrors({})
-    setIsLoading(true)
+    setRequestError('')
     setResult(null)
+    setIsMatching(true)
 
-    // Simulated local recommendation preview — live OpenAI runs strictly on the Express backend.
-    setTimeout(() => {
-      const previewResult = getSimulatedRecommendations({
-        prompt: prompt.trim(),
+    try {
+      const response = await requestServiceRecommendations({
+        requirements: requirements.trim(),
         budget: Number(budget),
       })
-      setResult(previewResult)
-      setIsLoading(false)
-    }, 700)
+      setResult(response)
+    } catch (error) {
+      const parsed = parseApiError(error, 'Unable to get recommendations right now.')
+      if (parsed.status === 401) {
+        navigate('/login', { state: { from: '/advisor' } })
+      } else {
+        setRequestError(parsed.message)
+      }
+    } finally {
+      setIsMatching(false)
+    }
   }
+
+  const serviceCards = (result?.recommendations || []).map((service) => ({
+    ...service,
+    id: service.serviceId,
+    image: service.imageUrl || null,
+    imageAlt: service.name,
+  }))
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
       <header className="mb-8 space-y-3 border-b border-stone-border pb-6">
-        <span className="inline-flex items-center gap-2 rounded-full border border-brand/20 bg-brand-soft px-3.5 py-1 text-xs font-medium text-brand">
-          <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
-          Simulated Preview Data
-        </span>
-        <h1 className="text-2xl font-semibold text-ink sm:text-3xl">
+        <h1 className="flex items-center gap-2.5 text-2xl font-semibold text-ink sm:text-3xl">
+          <Sparkles size={24} strokeWidth={1.75} className="text-brand" aria-hidden="true" />
           AI Beauty Advisor
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-ink-muted sm:text-base">
-          Describe your occasion, preferences, and total budget in plain
-          language. Touch Care suggests up to three matching services from our
-          catalogue while keeping the combined price within your budget—and
-          never books automatically.
+          Share what you are looking for and your total budget. The advisor matches
+          your needs to active salon services and never books an appointment for you.
         </p>
       </header>
 
-      <Alert variant="info" title="Preview mode (no live AI yet)" className="mb-8">
-        Recommendations below are generated locally using keyword matching over
-        our six sample services. Official OpenAI backend integration connects in
-        Phase 6.
-      </Alert>
+      {requestError && <Alert variant="error" className="mb-6">{requestError}</Alert>}
+
+      {!user && !authLoading && (
+        <Alert variant="info" title="Sign in to get recommendations" className="mb-6">
+          Your request is sent only after you sign in. You will return to this advisor page after login.
+        </Alert>
+      )}
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-        {/* Form column */}
         <section className="rounded-2xl border border-stone-border bg-white p-5 shadow-xs sm:p-6 lg:col-span-5">
-          <h2 className="text-xl font-semibold text-ink">
-            Tell Us What You Need
-          </h2>
+          <h2 className="text-xl font-semibold text-ink">Tell us what you need</h2>
 
           <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-5">
             <div>
               <div className="mb-1.5 flex items-center justify-between gap-2">
-                <label
-                  htmlFor="advisor-prompt"
-                  className="text-sm font-medium text-ink"
-                >
-                  Requirements &amp; occasion
+                <label htmlFor="advisor-requirements" className="text-sm font-medium text-ink">
+                  Requirements and occasion
                 </label>
                 <span className="text-xs tabular-nums text-ink-muted">
-                  {prompt.length}/{MAX_PROMPT_LENGTH}
+                  {requirements.length}/{MAX_REQUIREMENTS_LENGTH}
                 </span>
               </div>
               <textarea
-                id="advisor-prompt"
-                rows={4}
-                value={prompt}
+                id="advisor-requirements"
+                rows={5}
+                maxLength={MAX_REQUIREMENTS_LENGTH}
+                value={requirements}
                 onChange={(event) => {
-                  setPrompt(event.target.value)
-                  setErrors((prev) => ({ ...prev, prompt: '' }))
+                  setRequirements(event.target.value)
+                  setErrors((previous) => ({ ...previous, requirements: '' }))
+                  setResult(null)
                 }}
-                placeholder="e.g., I have a family wedding on Saturday and want gentle skin care plus neat styling."
-                aria-invalid={Boolean(errors.prompt)}
-                className="w-full resize-none rounded-xl border border-stone-border bg-white px-4 py-3 text-sm leading-relaxed text-ink placeholder:text-ink-muted/70 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30"
+                placeholder="Describe the salon services or look you have in mind."
+                aria-invalid={Boolean(errors.requirements)}
+                aria-describedby={errors.requirements ? 'advisor-requirements-error' : undefined}
+                className={`${inputClass} resize-y leading-relaxed`}
               />
-              {errors.prompt && (
-                <p className="mt-1.5 text-xs text-status-danger-text">
-                  {errors.prompt}
+              {errors.requirements && (
+                <p id="advisor-requirements-error" className="mt-1.5 text-xs text-status-danger-text">
+                  {errors.requirements}
                 </p>
               )}
             </div>
 
             <div>
-              <label
-                htmlFor="advisor-budget"
-                className="mb-1.5 block text-sm font-medium text-ink"
-              >
+              <label htmlFor="advisor-budget" className="mb-1.5 block text-sm font-medium text-ink">
                 Total budget (INR)
               </label>
               <div className="relative">
-                <IndianRupee
-                  size={16}
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted"
-                />
+                <IndianRupee size={16} strokeWidth={1.75} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted" />
                 <input
                   id="advisor-budget"
                   type="number"
-                  min={1}
-                  step={50}
+                  min="1"
+                  step="1"
                   inputMode="numeric"
                   value={budget}
                   onChange={(event) => {
                     setBudget(event.target.value)
-                    setErrors((prev) => ({ ...prev, budget: '' }))
+                    setErrors((previous) => ({ ...previous, budget: '' }))
+                    setResult(null)
                   }}
-                  placeholder="e.g., 2000"
+                  placeholder="e.g. 1200"
                   aria-invalid={Boolean(errors.budget)}
-                  className="w-full rounded-xl border border-stone-border bg-white py-2.5 pl-9 pr-4 text-sm tabular-nums text-ink placeholder:text-ink-muted/70 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30"
+                  aria-describedby={errors.budget ? 'advisor-budget-error' : undefined}
+                  className={`${inputClass} pl-9 tabular-nums`}
                 />
               </div>
               {errors.budget && (
-                <p className="mt-1.5 text-xs text-status-danger-text">
+                <p id="advisor-budget-error" className="mt-1.5 text-xs text-status-danger-text">
                   {errors.budget}
                 </p>
               )}
@@ -177,17 +214,18 @@ export default function AdvisorPage() {
 
             <div>
               <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-muted">
-                Try an example
+                Example requirements
               </p>
               <div className="flex flex-wrap gap-2">
-                {ADVISOR_EXAMPLE_PROMPTS.map((suggestion) => (
+                {EXAMPLES.map((example) => (
                   <button
-                    key={suggestion.label}
+                    key={example.label}
                     type="button"
-                    onClick={() => applySuggestion(suggestion)}
-                    className="rounded-full border border-stone-border bg-cream px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-brand hover:bg-brand-soft hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                    disabled={isMatching}
+                    onClick={() => applyExample(example)}
+                    className="min-h-9 rounded-full border border-stone-border bg-cream px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-brand hover:bg-brand-soft hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:opacity-60"
                   >
-                    {suggestion.label}
+                    {example.label}
                   </button>
                 ))}
               </div>
@@ -195,11 +233,13 @@ export default function AdvisorPage() {
 
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isMatching || authLoading}
               className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isLoading ? (
-                <LoadingSpinner label="Finding matching services..." size={16} />
+              {isMatching ? (
+                <LoadingSpinner label="Finding the best services for you..." size={16} />
+              ) : authLoading ? (
+                <LoadingSpinner label="Checking your sign-in..." size={16} />
               ) : (
                 <>
                   <Sparkles size={17} strokeWidth={1.75} aria-hidden="true" />
@@ -210,124 +250,72 @@ export default function AdvisorPage() {
           </form>
         </section>
 
-        {/* Results column */}
-        <section className="lg:col-span-7">
-          {isLoading ? (
+        <section className="lg:col-span-7" aria-live="polite">
+          {isMatching ? (
             <div className="flex min-h-72 flex-col items-center justify-center rounded-2xl border border-stone-border bg-white p-8 text-center">
-              <LoadingSpinner label="Matching sample services to your budget..." size={22} />
+              <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-brand-soft text-brand">
+                <Sparkles size={22} strokeWidth={1.75} aria-hidden="true" />
+              </span>
+              <LoadingSpinner label="Finding the best services for you..." size={20} />
+              <p className="mt-2 text-sm text-ink-muted">Checking your requirements against the active salon menu.</p>
             </div>
           ) : !result ? (
             <div className="flex min-h-72 flex-col items-center justify-center rounded-2xl border border-dashed border-stone-border bg-white p-8 text-center">
               <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-soft text-brand">
                 <Sparkles size={22} strokeWidth={1.75} aria-hidden="true" />
               </span>
-              <h2 className="mt-4 text-xl font-semibold text-ink">
-                Your recommendations will appear here
-              </h2>
+              <h2 className="mt-4 text-xl font-semibold text-ink">Your recommendations will appear here</h2>
               <p className="mt-2 max-w-md text-sm leading-relaxed text-ink-muted">
-                Enter your needs and budget—or click one of the example
-                suggestions—to preview up to three in-budget salon services.
+                Enter your requirements and budget, or choose an example to get started.
               </p>
             </div>
-          ) : result.recommendations.length === 0 ? (
+          ) : serviceCards.length === 0 ? (
             <div className="rounded-2xl border border-stone-border bg-white p-8 text-center">
-              <h2 className="text-xl font-semibold text-ink">
-                No services fit within {formatCurrencyINR(result.budgetUsed)}
-              </h2>
-              <p className="mt-2 text-sm text-ink-muted">{result.summary}</p>
-              <Link
-                to="/services"
-                className="mt-6 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-dark"
-              >
-                Browse All Services
-                <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
-              </Link>
+              <h2 className="text-xl font-semibold text-ink">No suitable services found</h2>
+              <p className="mt-2 text-sm leading-relaxed text-ink-muted">{result.summary}</p>
+              <p className="mt-3 text-sm text-ink-muted">
+                Budget: {formatCurrencyINR(result.budget)}
+              </p>
             </div>
           ) : (
             <div className="space-y-5">
-              {/* Summary & total budget strip */}
               <div className="flex flex-col justify-between gap-4 rounded-2xl border border-brand/20 bg-brand-soft/65 p-5 sm:flex-row sm:items-center">
                 <div className="space-y-1">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-brand">
-                    Simulated Preview Result
-                  </p>
-                  <p className="text-sm leading-relaxed text-ink">
-                    {result.summary}
-                  </p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-brand">Your recommendations</p>
+                  <p className="text-sm leading-relaxed text-ink">{result.summary}</p>
                 </div>
-
                 <div className="flex shrink-0 flex-col border-t border-brand/15 pt-3 sm:items-end sm:border-t-0 sm:pt-0">
-                  <span className="text-xs text-ink-muted">
-                    Total Recommended Price
-                  </span>
-                  <span className="text-2xl font-semibold tabular-nums text-ink">
-                    {formatCurrencyINR(result.totalPrice)}
-                  </span>
-                  <span className="text-xs tabular-nums text-ink-muted">
-                    of {formatCurrencyINR(result.budgetUsed)} budget
-                  </span>
+                  <span className="text-xs text-ink-muted">Combined recommended price</span>
+                  <span className="text-2xl font-semibold tabular-nums text-ink">{formatCurrencyINR(result.totalPrice)}</span>
+                  <span className="text-xs tabular-nums text-ink-muted">of {formatCurrencyINR(result.budget)} budget</span>
                 </div>
               </div>
 
-              {/* Recommendation cards */}
-              <div className="space-y-4">
-                {result.recommendations.map((item) => (
-                  <article
-                    key={item.id}
-                    className="grid grid-cols-1 overflow-hidden rounded-2xl border border-stone-border bg-white shadow-xs sm:grid-cols-12"
-                  >
-                    <div className="aspect-[4/3] bg-sand sm:col-span-4 sm:aspect-auto">
-                      <ImageWithFallback
-                        src={item.image}
-                        alt={item.imageAlt}
-                        fallbackLabel={item.name}
-                        className="h-full w-full object-cover"
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                {serviceCards.map((service) => {
+                  const recommendation = result.recommendations.find(
+                    (item) => item.serviceId === service.id,
+                  )
+                  return (
+                    <div key={service.id} className="space-y-3">
+                      <ServiceCard
+                        service={service}
+                        buttonLabel="Book Service"
+                        onBook={(selectedService) => navigate(`/book?serviceId=${selectedService.id}`)}
                       />
-                    </div>
-                    <div className="flex flex-col justify-between gap-4 p-5 sm:col-span-8">
-                      <div className="space-y-2">
-                        <span className="inline-flex rounded-full border border-stone-border bg-cream px-2.5 py-0.5 text-xs font-medium text-ink-muted">
-                          {item.category}
-                        </span>
-                        <h3 className="text-lg font-semibold text-ink">
-                          {item.name}
-                        </h3>
-                        <p className="text-sm leading-relaxed text-ink-muted">
-                          {item.reason}
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-border pt-4">
-                        <div className="flex items-center gap-4">
-                          <span className="text-lg font-semibold tabular-nums text-ink">
-                            {formatCurrencyINR(item.price)}
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-xs text-ink-muted">
-                            <Clock
-                              size={14}
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                            {formatDuration(item.durationMinutes)}
-                          </span>
-                        </div>
-
-                        <Link
-                          to={`/book?serviceId=${item.id}`}
-                          className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
-                        >
-                          Book This Service
-                          <ArrowRight
-                            size={15}
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                        </Link>
+                      <div className="rounded-xl border border-stone-border bg-white px-4 py-3">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Why this service</p>
+                        <p className="mt-1 text-sm leading-relaxed text-ink">{recommendation?.reason}</p>
                       </div>
                     </div>
-                  </article>
-                ))}
+                  )
+                })}
               </div>
+
+              <p className="rounded-xl border border-stone-border bg-white px-4 py-3 text-sm leading-relaxed text-ink-muted">
+                Each recommended service is booked separately. Choose Book Service for the service you want; no appointment is created until you confirm it on the booking page.
+                <ArrowRight size={14} className="ml-1 inline" aria-hidden="true" />
+              </p>
             </div>
           )}
         </section>

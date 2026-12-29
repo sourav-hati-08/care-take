@@ -1,7 +1,10 @@
 import Navbar from './Navbar'
 import Footer from './Footer'
+import { useLocation } from 'react-router-dom'
 
 export default function Layout({ children }) {
+  const { pathname } = useLocation()
+  const isAdminPage = pathname.startsWith('/admin')
   return (
     <div className="flex min-h-screen flex-col bg-cream text-ink">
       <a
@@ -14,7 +17,7 @@ export default function Layout({ children }) {
       <main id="main-content" className="flex-1">
         {children}
       </main>
-      <Footer />
+      {!isAdminPage && <Footer />}
     </div>
   )
 }

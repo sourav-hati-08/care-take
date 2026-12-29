@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Link, NavLink } from 'react-router-dom'
-import { Calendar, Menu, Sparkles, X } from 'lucide-react'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Calendar, LogOut, Menu, Sparkles, User, X } from 'lucide-react'
+import { useAuth } from '../context/useAuth'
 
 const NAV_LINKS = [
   { to: '/', label: 'Home' },
@@ -10,9 +11,27 @@ const NAV_LINKS = [
 ]
 
 export default function Navbar() {
+  const navigate = useNavigate()
+  const { user, logout } = useAuth()
+  const visibleLinks = user?.role === 'admin'
+    ? [{ to: '/admin', label: 'Admin dashboard' }]
+    : NAV_LINKS
   const [menuOpen, setMenuOpen] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
 
   const closeMenu = () => setMenuOpen(false)
+
+  const handleLogout = async () => {
+    if (loggingOut) return
+    setLoggingOut(true)
+    try {
+      await logout()
+      closeMenu()
+      navigate('/')
+    } finally {
+      setLoggingOut(false)
+    }
+  }
 
   const navLinkClass = ({ isActive }) =>
     `inline-flex items-center rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
@@ -41,7 +60,7 @@ export default function Navbar() {
           aria-label="Primary navigation"
           className="hidden items-center gap-1 lg:flex"
         >
-          {NAV_LINKS.map((link) => (
+          {visibleLinks.map((link) => (
             <NavLink
               key={link.to}
               to={link.to}
@@ -54,19 +73,45 @@ export default function Navbar() {
         </nav>
 
         <div className="hidden items-center gap-2 lg:flex">
-          <Link
-            to="/login"
-            className="inline-flex min-h-10 items-center rounded-xl border border-stone-border bg-white px-4 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
-          >
-            Login
-          </Link>
-          <Link
+          {user ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-cream px-3 py-2 text-sm font-medium text-ink">
+                <User size={15} strokeWidth={1.75} aria-hidden="true" className="text-brand" />
+                {user.name}
+              </span>
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogout}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-stone-border bg-white px-4 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <LogOut size={15} strokeWidth={1.75} aria-hidden="true" />
+                {loggingOut ? 'Logging out...' : 'Log out'}
+              </button>
+            </>
+          ) : (
+            <>
+              <Link
+                to="/login"
+                className="inline-flex min-h-10 items-center rounded-xl border border-stone-border bg-white px-4 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+              >
+                Log in
+              </Link>
+              <Link
+                to="/register"
+                className="inline-flex min-h-10 items-center rounded-xl bg-sand px-4 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-stone-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+              >
+                Register
+              </Link>
+            </>
+          )}
+          {user?.role !== 'admin' && <Link
             to="/book"
             className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
           >
             <Calendar size={16} strokeWidth={1.75} aria-hidden="true" />
             Book Now
-          </Link>
+          </Link>}
         </div>
 
         <button
@@ -92,7 +137,7 @@ export default function Navbar() {
           className="border-b border-stone-border bg-white px-4 pb-5 pt-3 shadow-sm lg:hidden"
         >
           <div className="flex flex-col gap-1">
-            {NAV_LINKS.map((link) => (
+            {visibleLinks.map((link) => (
               <NavLink
                 key={link.to}
                 to={link.to}
@@ -103,23 +148,51 @@ export default function Navbar() {
                 {link.label}
               </NavLink>
             ))}
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <Link
-                to="/login"
-                onClick={closeMenu}
-                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-stone-border bg-white px-4 py-2.5 text-sm font-medium text-ink transition-colors duration-150 hover:bg-sand"
-              >
-                Login
-              </Link>
-              <Link
-                to="/book"
-                onClick={closeMenu}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-sm font-medium text-white transition-colors duration-150 hover:bg-brand-dark"
-              >
-                <Calendar size={16} strokeWidth={1.75} aria-hidden="true" />
-                Book Now
-              </Link>
-            </div>
+
+            {user ? (
+              <div className="mt-2 space-y-2 border-t border-stone-border pt-3">
+                <p className="flex items-center gap-2 px-3 text-sm font-medium text-ink">
+                  <User size={15} strokeWidth={1.75} aria-hidden="true" className="text-brand" />
+                  {user.name}
+                </p>
+                <div className={`grid ${user.role === 'admin' ? 'grid-cols-1' : 'grid-cols-2'} gap-2`}>
+                  <button
+                    type="button"
+                    disabled={loggingOut}
+                    onClick={handleLogout}
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-stone-border bg-white px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-sand disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <LogOut size={15} strokeWidth={1.75} aria-hidden="true" />
+                    {loggingOut ? 'Logging out...' : 'Log out'}
+                  </button>
+                  {user.role !== 'admin' && <Link
+                    to="/book"
+                    onClick={closeMenu}
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-dark"
+                  >
+                    <Calendar size={16} strokeWidth={1.75} aria-hidden="true" />
+                    Book Now
+                  </Link>}
+                </div>
+              </div>
+            ) : (
+              <div className="mt-2 grid grid-cols-2 gap-2 border-t border-stone-border pt-3">
+                <Link
+                  to="/login"
+                  onClick={closeMenu}
+                  className="inline-flex min-h-11 items-center justify-center rounded-xl border border-stone-border bg-white px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-sand"
+                >
+                  Log in
+                </Link>
+                <Link
+                  to="/register"
+                  onClick={closeMenu}
+                  className="inline-flex min-h-11 items-center justify-center rounded-xl bg-sand px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-stone-border"
+                >
+                  Register
+                </Link>
+              </div>
+            )}
           </div>
         </nav>
       )}

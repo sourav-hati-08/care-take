@@ -13,6 +13,8 @@ import healthRoutes from './routes/health.routes.js'
 import serviceRoutes from './routes/service.routes.js'
 import slotRoutes from './routes/slot.routes.js'
 import appointmentRoutes from './routes/appointment.routes.js'
+import adminRoutes from './routes/admin.routes.js'
+import aiRoutes from './routes/aiRoutes.js'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js'
 
 export const app = express()
@@ -65,6 +67,8 @@ app.use('/api/auth', authRoutes)
 app.use('/api', serviceRoutes)
 app.use('/api', slotRoutes)
 app.use('/api/appointments', appointmentRoutes)
+app.use('/api/admin', adminRoutes)
+app.use('/api/ai', aiRoutes)
 
 // 404 not-found handler (must stay after all routes — Express 5 safe, no '*' wildcard)
 app.use(notFoundHandler)

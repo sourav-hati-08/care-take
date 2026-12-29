@@ -1,9 +1,25 @@
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { Clock, Mail, MapPin, Phone, Sparkles } from 'lucide-react'
-import { SALON_INFO } from '../data/services'
+import { SALON_INFO } from '../data/salonInfo'
+import { useAuth } from '../context/useAuth'
 
 export default function Footer() {
+  const navigate = useNavigate()
+  const { user, logout } = useAuth()
+  const [loggingOut, setLoggingOut] = useState(false)
   const currentYear = new Date().getFullYear()
+
+  const handleLogout = async () => {
+    if (loggingOut) return
+    setLoggingOut(true)
+    try {
+      await logout()
+      navigate('/')
+    } finally {
+      setLoggingOut(false)
+    }
+  }
 
   return (
     <footer className="border-t border-stone-border bg-white">
@@ -54,6 +70,29 @@ export default function Footer() {
                   AI Beauty Advisor
                 </Link>
               </li>
+              {user ? (
+                <li className="pt-1 text-ink">
+                  <span className="mr-2 font-medium">{user.name}</span>
+                  <button
+                    type="button"
+                    disabled={loggingOut}
+                    onClick={handleLogout}
+                    className="text-brand underline underline-offset-2 transition-colors hover:text-brand-dark disabled:opacity-60"
+                  >
+                    {loggingOut ? 'Logging out...' : 'Log out'}
+                  </button>
+                </li>
+              ) : (
+                <li className="flex items-center gap-3 pt-1">
+                  <Link to="/login" className="font-medium text-brand hover:text-brand-dark">
+                    Log in
+                  </Link>
+                  <span className="text-stone-border">|</span>
+                  <Link to="/register" className="font-medium text-brand hover:text-brand-dark">
+                    Register
+                  </Link>
+                </li>
+              )}
             </ul>
           </div>
 
@@ -69,7 +108,7 @@ export default function Footer() {
                   aria-hidden="true"
                   className="mt-0.5 shrink-0 text-brand"
                 />
-                <span>Mon–Sat: 10:00 AM – 7:00 PM IST</span>
+                <span>Daily: 10:00 AM – 6:00 PM IST</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <MapPin

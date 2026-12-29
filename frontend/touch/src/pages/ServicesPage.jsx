@@ -1,35 +1,67 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Clock, Search } from 'lucide-react'
+import { Clock, RefreshCw, Search } from 'lucide-react'
+import Alert from '../components/Alert'
+import LoadingSpinner from '../components/LoadingSpinner'
 import ServiceCard from '../components/ServiceCard'
-import { SAMPLE_SERVICES, SERVICE_CATEGORIES } from '../data/services'
+import { fetchActiveServices } from '../api/services'
+import { parseApiError } from '../api/errors'
 
 export default function ServicesPage() {
   const navigate = useNavigate()
-  const [activeCategory, setActiveCategory] = useState('All')
+  const [services, setServices] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
 
-  const handleBookService = (service) => {
-    navigate(`/book?serviceId=${service.id}`)
-  }
+  const loadServices = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const list = await fetchActiveServices()
+      setServices(list)
+    } catch (err) {
+      setError(parseApiError(err, 'Unable to load salon services right now.').message)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    async function init() {
+      try {
+        const list = await fetchActiveServices()
+        if (active) setServices(list)
+      } catch (err) {
+        if (active) {
+          setError(
+            parseApiError(err, 'Unable to load salon services right now.')
+              .message,
+          )
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    init()
+    return () => {
+      active = false
+    }
+  }, [])
 
   const filteredServices = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
-    return SAMPLE_SERVICES.filter((service) => {
-      const matchesCategory =
-        activeCategory === 'All' || service.category === activeCategory
-      const matchesSearch =
-        !query ||
+    if (!query) return services
+    return services.filter(
+      (service) =>
         service.name.toLowerCase().includes(query) ||
-        service.description.toLowerCase().includes(query) ||
-        service.category.toLowerCase().includes(query)
-      return matchesCategory && matchesSearch
-    })
-  }, [activeCategory, searchQuery])
+        service.description.toLowerCase().includes(query),
+    )
+  }, [services, searchQuery])
 
-  const resetFilters = () => {
-    setActiveCategory('All')
-    setSearchQuery('')
+  const handleBookService = (service) => {
+    navigate(`/book?serviceId=${service.id}`)
   }
 
   return (
@@ -44,8 +76,8 @@ export default function ServicesPage() {
             Our Services
           </h1>
           <p className="max-w-xl text-sm leading-relaxed text-ink-muted sm:text-base">
-            Explore our six sample salon treatments. Every appointment uses a
-            fixed 30-minute slot with clear pricing in INR.
+            Explore our active hair, skin, nail, and massage services. Every
+            appointment uses a fixed 30-minute slot with clear pricing in INR.
           </p>
         </div>
 
@@ -55,34 +87,17 @@ export default function ServicesPage() {
         </div>
       </header>
 
-      {/* Filter & search controls */}
-      <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div
-          role="group"
-          aria-label="Filter services by category"
-          className="flex flex-wrap gap-2"
-        >
-          {SERVICE_CATEGORIES.map((category) => {
-            const isSelected = activeCategory === category
-            return (
-              <button
-                key={category}
-                type="button"
-                aria-pressed={isSelected}
-                onClick={() => setActiveCategory(category)}
-                className={`min-h-10 rounded-full border px-4 py-1.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
-                  isSelected
-                    ? 'border-brand bg-brand text-white'
-                    : 'border-stone-border bg-white text-ink-muted hover:bg-sand hover:text-ink'
-                }`}
-              >
-                {category}
-              </button>
-            )
-          })}
-        </div>
+      {/* Search control */}
+      <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-ink-muted">
+          {loading
+            ? 'Loading active menu...'
+            : `Showing ${filteredServices.length} of ${services.length} active service${
+                services.length === 1 ? '' : 's'
+              }`}
+        </p>
 
-        <div className="w-full md:w-72">
+        <div className="w-full sm:w-80">
           <label htmlFor="service-search" className="sr-only">
             Search services
           </label>
@@ -105,8 +120,33 @@ export default function ServicesPage() {
         </div>
       </div>
 
-      {/* Results grid or empty state */}
-      {filteredServices.length > 0 ? (
+      {/* Loading / error / empty / grid states */}
+      {loading ? (
+        <div className="flex min-h-60 items-center justify-center rounded-2xl border border-stone-border bg-white p-8">
+          <LoadingSpinner label="Loading salon services..." size={20} className="text-ink-muted" />
+        </div>
+      ) : error ? (
+        <Alert variant="error" title="Could not load services">
+          <p>{error}</p>
+          <button
+            type="button"
+            onClick={loadServices}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-status-danger-border bg-white px-3 py-1.5 text-xs font-medium text-status-danger-text transition-colors hover:bg-status-danger-bg"
+          >
+            <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
+            Try again
+          </button>
+        </Alert>
+      ) : services.length === 0 ? (
+        <div className="rounded-2xl border border-stone-border bg-white px-6 py-12 text-center">
+          <h2 className="text-xl font-semibold text-ink">
+            No active services available
+          </h2>
+          <p className="mt-2 text-sm text-ink-muted">
+            Check back soon once salon services are published.
+          </p>
+        </div>
+      ) : filteredServices.length > 0 ? (
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {filteredServices.map((service) => (
             <ServiceCard
@@ -122,23 +162,17 @@ export default function ServicesPage() {
             No matching services found
           </h2>
           <p className="mt-2 text-sm text-ink-muted">
-            Try clearing your search or choosing another category to see all six
-            sample services.
+            Try clearing your search to view all active services.
           </p>
           <button
             type="button"
-            onClick={resetFilters}
+            onClick={() => setSearchQuery('')}
             className="mt-5 inline-flex min-h-10 items-center justify-center rounded-xl bg-brand px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
           >
-            Reset Filters
+            Clear Search
           </button>
         </div>
       )}
-
-      <p className="mt-8 text-center text-xs text-ink-muted">
-        Showing sample mock services for preview. Live catalogue data and online
-        booking will be connected in later development phases.
-      </p>
     </div>
   )
 }

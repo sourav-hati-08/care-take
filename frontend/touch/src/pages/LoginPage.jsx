@@ -1,23 +1,30 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, LogIn, Sparkles } from 'lucide-react'
 import Alert from '../components/Alert'
 import LoadingSpinner from '../components/LoadingSpinner'
+import { useAuth } from '../context/useAuth'
+import { parseApiError } from '../api/errors'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export default function LoginPage() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const { login } = useAuth()
+  const returnTo = location.state?.from || '/'
+
   const [formData, setFormData] = useState({ email: '', password: '' })
   const [showPassword, setShowPassword] = useState(false)
   const [errors, setErrors] = useState({})
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [feedback, setFeedback] = useState(null)
+  const [serverError, setServerError] = useState('')
 
   const handleChange = (event) => {
     const { name, value } = event.target
     setFormData((prev) => ({ ...prev, [name]: value }))
     setErrors((prev) => ({ ...prev, [name]: '' }))
-    setFeedback(null)
+    setServerError('')
   }
 
   const validate = () => {
@@ -32,39 +39,39 @@ export default function LoginPage() {
 
     if (!formData.password) {
       nextErrors.password = 'Please enter your password.'
-    } else if (formData.password.length < 6) {
-      nextErrors.password = 'Password must be at least 6 characters.'
     }
 
     return nextErrors
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
+    if (isSubmitting) return
+
     const nextErrors = validate()
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors)
-      setFeedback({
-        variant: 'error',
-        title: 'Check your details',
-        message: 'Please fix the highlighted fields before logging in.',
-      })
       return
     }
 
     setIsSubmitting(true)
-    setFeedback(null)
+    setServerError('')
 
-    // Simulated frontend preview only — real JWT auth connects in a later phase.
-    setTimeout(() => {
-      setIsSubmitting(false)
-      setFeedback({
-        variant: 'info',
-        title: 'Preview mode only',
-        message:
-          'Authentication is not connected to the backend yet. Your form passed client-side validation.',
+    try {
+      const loggedInUser = await login({
+        email: formData.email.trim(),
+        password: formData.password,
       })
-    }, 600)
+      navigate(loggedInUser.role === 'admin' ? '/admin' : (returnTo === '/admin' ? '/' : returnTo), { replace: true })
+    } catch (err) {
+      const parsed = parseApiError(err, 'Unable to log in. Please try again.')
+      setServerError(parsed.message)
+      if (Object.keys(parsed.fieldErrors).length > 0) {
+        setErrors(parsed.fieldErrors)
+      }
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -82,18 +89,9 @@ export default function LoginPage() {
           </p>
         </div>
 
-        <Alert variant="info" className="mb-5">
-          Frontend preview only — live login will be connected with the backend
-          in Phase 1.
-        </Alert>
-
-        {feedback && (
-          <Alert
-            variant={feedback.variant}
-            title={feedback.title}
-            className="mb-5"
-          >
-            {feedback.message}
+        {serverError && (
+          <Alert variant="error" className="mb-5">
+            {serverError}
           </Alert>
         )}
 
@@ -178,7 +176,7 @@ export default function LoginPage() {
             className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isSubmitting ? (
-              <LoadingSpinner label="Checking details..." size={16} />
+              <LoadingSpinner label="Logging in..." size={16} />
             ) : (
               <>
                 <LogIn size={17} strokeWidth={1.75} aria-hidden="true" />
@@ -192,6 +190,7 @@ export default function LoginPage() {
           New to Touch Care?{' '}
           <Link
             to="/register"
+            state={{ from: returnTo }}
             className="font-medium text-brand hover:text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
           >
             Create an account

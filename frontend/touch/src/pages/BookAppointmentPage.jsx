@@ -1,55 +1,149 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
   Calendar,
   CalendarCheck2,
   Clock,
+  RefreshCw,
   Sparkles,
 } from 'lucide-react'
 import Alert from '../components/Alert'
 import LoadingSpinner from '../components/LoadingSpinner'
 import SlotButton from '../components/SlotButton'
-import { SAMPLE_SERVICES } from '../data/services'
-import { getMockSlotsForDate } from '../data/mockBookingData'
+import { fetchActiveServices } from '../api/services'
+import { fetchAvailableSlots } from '../api/slots'
+import { createAppointment } from '../api/appointments'
+import { parseApiError } from '../api/errors'
 import {
-  addDaysToISTDate,
   formatCurrencyINR,
+  formatDateFromISOIST,
   formatDateIST,
   formatDuration,
+  formatTimeIST,
   getTodayIST,
 } from '../utils/format'
 
 export default function BookAppointmentPage() {
   const [searchParams] = useSearchParams()
-  const preselectedId = searchParams.get('serviceId')
+  const preselectedId = searchParams.get('serviceId') || ''
   const todayIST = getTodayIST()
-  const defaultDate = addDaysToISTDate(todayIST, 1)
 
-  const initialServiceId = SAMPLE_SERVICES.some((s) => s.id === preselectedId)
-    ? preselectedId
-    : ''
+  const [services, setServices] = useState([])
+  const [servicesLoading, setServicesLoading] = useState(true)
+  const [servicesError, setServicesError] = useState('')
 
-  const [selectedServiceId, setSelectedServiceId] = useState(initialServiceId)
-  const [selectedDate, setSelectedDate] = useState(defaultDate)
+  const [selectedServiceId, setSelectedServiceId] = useState('')
+  const [selectedDate, setSelectedDate] = useState(todayIST)
+
+  const [slots, setSlots] = useState([])
+  const [slotsLoading, setSlotsLoading] = useState(true)
+  const [slotsError, setSlotsError] = useState('')
   const [selectedSlotId, setSelectedSlotId] = useState('')
-  const [errors, setErrors] = useState({})
+
+  const [fieldErrors, setFieldErrors] = useState({})
+  const [bookingError, setBookingError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [confirmation, setConfirmation] = useState(null)
 
+  const loadServices = useCallback(async () => {
+    setServicesLoading(true)
+    setServicesError('')
+    try {
+      const list = await fetchActiveServices()
+      setServices(list)
+      if (preselectedId && list.some((s) => s.id === preselectedId)) {
+        setSelectedServiceId(preselectedId)
+      }
+    } catch (err) {
+      setServicesError(
+        parseApiError(err, 'Unable to load salon services right now.').message,
+      )
+    } finally {
+      setServicesLoading(false)
+    }
+  }, [preselectedId])
+
+  const loadSlots = useCallback(async (dateValue) => {
+    if (!dateValue) {
+      setSlots([])
+      setSlotsLoading(false)
+      return
+    }
+    setSlotsLoading(true)
+    setSlotsError('')
+    try {
+      const list = await fetchAvailableSlots(dateValue)
+      setSlots(list)
+    } catch (err) {
+      setSlots([])
+      setSlotsError(
+        parseApiError(err, 'Unable to load available time slots right now.')
+          .message,
+      )
+    } finally {
+      setSlotsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    async function initServices() {
+      try {
+        const list = await fetchActiveServices()
+        if (!active) return
+        setServices(list)
+        if (preselectedId && list.some((s) => s.id === preselectedId)) {
+          setSelectedServiceId(preselectedId)
+        }
+      } catch (err) {
+        if (active) {
+          setServicesError(
+            parseApiError(err, 'Unable to load salon services right now.')
+              .message,
+          )
+        }
+      } finally {
+        if (active) setServicesLoading(false)
+      }
+    }
+    initServices()
+    return () => {
+      active = false
+    }
+  }, [preselectedId])
+
+  useEffect(() => {
+    if (!selectedDate) return undefined
+    let active = true
+    async function initSlots() {
+      try {
+        const list = await fetchAvailableSlots(selectedDate)
+        if (active) {
+          setSlots(list)
+          setSlotsError('')
+        }
+      } catch (err) {
+        if (active) {
+          setSlots([])
+          setSlotsError(
+            parseApiError(err, 'Unable to load available time slots right now.')
+              .message,
+          )
+        }
+      } finally {
+        if (active) setSlotsLoading(false)
+      }
+    }
+    initSlots()
+    return () => {
+      active = false
+    }
+  }, [selectedDate])
+
   const selectedService = useMemo(
-    () => SAMPLE_SERVICES.find((s) => s.id === selectedServiceId) || null,
-    [selectedServiceId],
-  )
-
-  const slots = useMemo(
-    () => getMockSlotsForDate(selectedDate),
-    [selectedDate],
-  )
-
-  const availableCount = useMemo(
-    () => slots.filter((slot) => slot.available).length,
-    [slots],
+    () => services.find((s) => s.id === selectedServiceId) || null,
+    [services, selectedServiceId],
   )
 
   const selectedSlot = useMemo(
@@ -59,55 +153,78 @@ export default function BookAppointmentPage() {
 
   const handleServiceChange = (event) => {
     setSelectedServiceId(event.target.value)
-    setErrors((prev) => ({ ...prev, service: '' }))
-    setConfirmation(null)
+    setFieldErrors((prev) => ({ ...prev, service: '' }))
+    setBookingError('')
   }
 
   const handleDateChange = (event) => {
-    setSelectedDate(event.target.value)
+    const nextDate = event.target.value
+    setSelectedDate(nextDate)
     setSelectedSlotId('')
-    setErrors((prev) => ({ ...prev, date: '', slot: '' }))
-    setConfirmation(null)
+    setSlotsError('')
+    setSlotsLoading(Boolean(nextDate))
+    if (!nextDate) setSlots([])
+    setFieldErrors((prev) => ({ ...prev, date: '', slot: '' }))
+    setBookingError('')
   }
 
   const handleSlotSelect = (slotId) => {
     setSelectedSlotId(slotId)
-    setErrors((prev) => ({ ...prev, slot: '' }))
-    setConfirmation(null)
+    setFieldErrors((prev) => ({ ...prev, slot: '' }))
+    setBookingError('')
   }
 
-  const handleConfirmBooking = (event) => {
+  const handleConfirmBooking = async (event) => {
     event.preventDefault()
-    const nextErrors = {}
+    if (isSubmitting) return
 
+    const nextErrors = {}
     if (!selectedService) {
       nextErrors.service = 'Please select a salon service.'
     }
     if (!selectedDate || selectedDate < todayIST) {
       nextErrors.date = 'Please choose today or a future date in IST.'
     }
-    if (!selectedSlot || !selectedSlot.available) {
+    if (!selectedSlot) {
       nextErrors.slot = 'Please pick an available 30-minute time slot.'
     }
 
     if (Object.keys(nextErrors).length > 0) {
-      setErrors(nextErrors)
+      setFieldErrors(nextErrors)
       return
     }
 
     setIsSubmitting(true)
+    setBookingError('')
 
-    // Simulated frontend preview only — real booking uses DB partial unique index.
-    setTimeout(() => {
-      setIsSubmitting(false)
-      setConfirmation({
-        serviceName: selectedService.name,
-        servicePrice: selectedService.price,
-        durationMinutes: selectedService.durationMinutes,
-        date: selectedDate,
-        timeLabel: selectedSlot.label,
+    try {
+      const created = await createAppointment({
+        serviceId: selectedService.id,
+        slotId: selectedSlot.id,
       })
-    }, 600)
+      setConfirmation(created)
+      setSelectedSlotId('')
+      // Refresh slot availability immediately after a successful booking
+      await loadSlots(selectedDate)
+    } catch (err) {
+      const parsed = parseApiError(err, 'Unable to book this slot. Please try again.')
+      setBookingError(parsed.message)
+
+      // On conflict (409 — another customer took the slot or slot disabled), refresh slots
+      if (parsed.status === 409) {
+        setSelectedSlotId('')
+        await loadSlots(selectedDate)
+      }
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const handleBookAnother = async () => {
+    setConfirmation(null)
+    setSelectedSlotId('')
+    setBookingError('')
+    await loadSlots(selectedDate)
   }
 
   return (
@@ -135,11 +252,11 @@ export default function BookAppointmentPage() {
         </Link>
       </header>
 
-      <Alert variant="info" className="mb-8">
-        Preview mode — time slots and confirmations use temporary mock data.
-        Live slot availability and database-level booking protection connect in
-        later phases.
-      </Alert>
+      {bookingError && (
+        <Alert variant="error" title="Could not complete booking" className="mb-6">
+          {bookingError}
+        </Alert>
+      )}
 
       {confirmation ? (
         <div className="mx-auto max-w-xl rounded-2xl border border-status-success-border bg-white p-6 text-center shadow-xs sm:p-8">
@@ -147,11 +264,11 @@ export default function BookAppointmentPage() {
             <CalendarCheck2 size={24} strokeWidth={1.75} aria-hidden="true" />
           </span>
           <h2 className="text-2xl font-semibold text-ink">
-            Booking Preview Confirmed
+            Appointment Confirmed
           </h2>
           <p className="mt-2 text-sm text-ink-muted">
-            Your selection passed preview validation. No database booking was
-            created yet.
+            Your 30-minute slot has been reserved. Available times have been
+            refreshed.
           </p>
 
           <dl className="mt-6 divide-y divide-stone-border rounded-xl border border-stone-border bg-cream px-4 text-left text-sm">
@@ -162,19 +279,24 @@ export default function BookAppointmentPage() {
             <div className="flex justify-between gap-3 py-3">
               <dt className="text-ink-muted">Date</dt>
               <dd className="font-medium text-ink">
-                {formatDateIST(confirmation.date)}
+                {confirmation.startAt
+                  ? formatDateFromISOIST(confirmation.startAt)
+                  : formatDateIST(selectedDate)}
               </dd>
             </div>
             <div className="flex justify-between gap-3 py-3">
               <dt className="text-ink-muted">Time Slot</dt>
               <dd className="font-medium tabular-nums text-ink">
-                {confirmation.timeLabel} IST ({formatDuration(confirmation.durationMinutes)})
+                {confirmation.startAt
+                  ? `${formatTimeIST(confirmation.startAt)} IST`
+                  : 'Scheduled'}{' '}
+                ({formatDuration(confirmation.durationMinutes || 30)})
               </dd>
             </div>
             <div className="flex justify-between gap-3 py-3">
               <dt className="text-ink-muted">Price</dt>
               <dd className="font-semibold tabular-nums text-ink">
-                {formatCurrencyINR(confirmation.servicePrice)}
+                {formatCurrencyINR(confirmation.price)}
               </dd>
             </div>
           </dl>
@@ -189,10 +311,7 @@ export default function BookAppointmentPage() {
             </Link>
             <button
               type="button"
-              onClick={() => {
-                setConfirmation(null)
-                setSelectedSlotId('')
-              }}
+              onClick={handleBookAnother}
               className="inline-flex min-h-11 items-center justify-center rounded-xl border border-stone-border bg-white px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
             >
               Book Another Slot
@@ -222,62 +341,94 @@ export default function BookAppointmentPage() {
                 </Link>
               </div>
 
-              <label
-                htmlFor="booking-service"
-                className="mb-1.5 block text-sm font-medium text-ink"
-              >
-                Salon service
-              </label>
-              <select
-                id="booking-service"
-                value={selectedServiceId}
-                onChange={handleServiceChange}
-                aria-invalid={Boolean(errors.service)}
-                className="w-full rounded-xl border border-stone-border bg-white px-4 py-2.5 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30"
-              >
-                <option value="">Choose a service...</option>
-                {SAMPLE_SERVICES.map((service) => (
-                  <option key={service.id} value={service.id}>
-                    {service.name} — {formatCurrencyINR(service.price)} (
-                    {formatDuration(service.durationMinutes)})
-                  </option>
-                ))}
-              </select>
-              {errors.service && (
-                <p className="mt-1.5 text-xs text-status-danger-text">
-                  {errors.service}
-                </p>
-              )}
-
-              {selectedService && (
-                <div className="mt-4 flex flex-col justify-between gap-3 rounded-xl border border-stone-border bg-cream p-4 sm:flex-row sm:items-center">
-                  <div className="space-y-1">
-                    <span className="inline-flex rounded-full border border-stone-border bg-white px-2.5 py-0.5 text-xs font-medium text-ink-muted">
-                      {selectedService.category}
-                    </span>
-                    <p className="font-medium text-ink">{selectedService.name}</p>
-                    <p className="text-xs leading-relaxed text-ink-muted">
-                      {selectedService.description}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-4 border-t border-stone-border pt-3 sm:flex-col sm:items-end sm:gap-1 sm:border-t-0 sm:pt-0">
-                    <span className="text-lg font-semibold tabular-nums text-ink">
-                      {formatCurrencyINR(selectedService.price)}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-xs text-ink-muted">
-                      <Clock size={14} strokeWidth={1.75} aria-hidden="true" />
-                      {formatDuration(selectedService.durationMinutes)}
-                    </span>
-                  </div>
+              {servicesLoading ? (
+                <div className="py-4">
+                  <LoadingSpinner label="Loading services..." size={18} className="text-sm text-ink-muted" />
                 </div>
+              ) : servicesError ? (
+                <Alert variant="error" title="Could not load services">
+                  <p>{servicesError}</p>
+                  <button
+                    type="button"
+                    onClick={loadServices}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-status-danger-border bg-white px-3 py-1.5 text-xs font-medium text-status-danger-text hover:bg-status-danger-bg"
+                  >
+                    <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
+                    Try again
+                  </button>
+                </Alert>
+              ) : services.length === 0 ? (
+                <p className="text-sm text-ink-muted">
+                  No active services are available to book right now.
+                </p>
+              ) : (
+                <>
+                  <label
+                    htmlFor="booking-service"
+                    className="mb-1.5 block text-sm font-medium text-ink"
+                  >
+                    Salon service
+                  </label>
+                  <select
+                    id="booking-service"
+                    value={selectedServiceId}
+                    onChange={handleServiceChange}
+                    aria-invalid={Boolean(fieldErrors.service)}
+                    className="w-full rounded-xl border border-stone-border bg-white px-4 py-2.5 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30"
+                  >
+                    <option value="">Choose a service...</option>
+                    {services.map((service) => (
+                      <option key={service.id} value={service.id}>
+                        {service.name} — {formatCurrencyINR(service.price)} (
+                        {formatDuration(service.durationMinutes)})
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.service && (
+                    <p className="mt-1.5 text-xs text-status-danger-text">
+                      {fieldErrors.service}
+                    </p>
+                  )}
+
+                  {selectedService && (
+                    <div className="mt-4 flex flex-col justify-between gap-3 rounded-xl border border-stone-border bg-cream p-4 sm:flex-row sm:items-center">
+                      <div className="space-y-1">
+                        <p className="font-medium text-ink">{selectedService.name}</p>
+                        <p className="text-xs leading-relaxed text-ink-muted">
+                          {selectedService.description}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-4 border-t border-stone-border pt-3 sm:flex-col sm:items-end sm:gap-1 sm:border-t-0 sm:pt-0">
+                        <span className="text-lg font-semibold tabular-nums text-ink">
+                          {formatCurrencyINR(selectedService.price)}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-xs text-ink-muted">
+                          <Clock size={14} strokeWidth={1.75} aria-hidden="true" />
+                          {formatDuration(selectedService.durationMinutes)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </section>
 
             {/* Step 2: Date & Time Slots */}
             <section className="rounded-2xl border border-stone-border bg-white p-5 sm:p-6">
-              <h2 className="mb-4 text-xl font-semibold text-ink">
-                2. Choose Date &amp; Time Slot
-              </h2>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xl font-semibold text-ink">
+                  2. Choose Date &amp; Time Slot
+                </h2>
+                <button
+                  type="button"
+                  disabled={slotsLoading}
+                  onClick={() => loadSlots(selectedDate)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-border bg-white px-3 py-1.5 text-xs font-medium text-ink-muted transition-colors hover:bg-sand hover:text-ink disabled:opacity-60"
+                >
+                  <RefreshCw size={13} strokeWidth={1.75} aria-hidden="true" />
+                  Refresh slots
+                </button>
+              </div>
 
               <div className="mb-6 max-w-xs">
                 <label
@@ -292,12 +443,15 @@ export default function BookAppointmentPage() {
                   min={todayIST}
                   value={selectedDate}
                   onChange={handleDateChange}
-                  aria-invalid={Boolean(errors.date)}
+                  aria-invalid={Boolean(fieldErrors.date)}
                   className="w-full rounded-xl border border-stone-border bg-white px-4 py-2.5 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30"
                 />
-                {errors.date && (
-                  <p className="mt-1.5 text-xs text-status-danger-text">
-                    {errors.date}
+                <p className="mt-1.5 text-xs text-ink-muted">
+                  Times are shown in India Standard Time (IST).
+                </p>
+                {fieldErrors.date && (
+                  <p className="mt-1 text-xs text-status-danger-text">
+                    {fieldErrors.date}
                   </p>
                 )}
               </div>
@@ -306,12 +460,30 @@ export default function BookAppointmentPage() {
                 <p className="text-sm font-medium text-ink">
                   Available 30-minute slots ({formatDateIST(selectedDate)})
                 </p>
-                <span className="text-xs text-ink-muted">
-                  {availableCount} open · times in IST
-                </span>
+                {!slotsLoading && !slotsError && (
+                  <span className="text-xs text-ink-muted">
+                    {slots.length} open
+                  </span>
+                )}
               </div>
 
-              {availableCount > 0 ? (
+              {slotsLoading ? (
+                <div className="flex min-h-28 items-center justify-center rounded-xl border border-stone-border bg-cream px-4 py-8">
+                  <LoadingSpinner label="Checking available slots..." size={18} className="text-sm text-ink-muted" />
+                </div>
+              ) : slotsError ? (
+                <Alert variant="error" title="Could not load time slots">
+                  <p>{slotsError}</p>
+                  <button
+                    type="button"
+                    onClick={() => loadSlots(selectedDate)}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-status-danger-border bg-white px-3 py-1.5 text-xs font-medium text-status-danger-text hover:bg-status-danger-bg"
+                  >
+                    <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
+                    Try again
+                  </button>
+                </Alert>
+              ) : slots.length > 0 ? (
                 <div
                   role="group"
                   aria-label="Available appointment time slots"
@@ -320,8 +492,8 @@ export default function BookAppointmentPage() {
                   {slots.map((slot) => (
                     <SlotButton
                       key={slot.id}
-                      timeLabel={slot.label}
-                      available={slot.available}
+                      timeLabel={formatTimeIST(slot.startAt)}
+                      available
                       selected={selectedSlotId === slot.id}
                       onSelect={() => handleSlotSelect(slot.id)}
                     />
@@ -344,15 +516,11 @@ export default function BookAppointmentPage() {
                 </div>
               )}
 
-              {errors.slot && (
+              {fieldErrors.slot && (
                 <p className="mt-2 text-xs text-status-danger-text">
-                  {errors.slot}
+                  {fieldErrors.slot}
                 </p>
               )}
-
-              <p className="mt-4 text-xs text-ink-muted">
-                Crossed-out slots simulate already booked or past times.
-              </p>
             </section>
           </div>
 
@@ -387,7 +555,9 @@ export default function BookAppointmentPage() {
                 <div className="flex justify-between gap-3 py-3">
                   <dt className="text-ink-muted">Time Slot</dt>
                   <dd className="font-medium tabular-nums text-ink">
-                    {selectedSlot ? `${selectedSlot.label} IST` : 'Not selected'}
+                    {selectedSlot
+                      ? `${formatTimeIST(selectedSlot.startAt)} IST`
+                      : 'Not selected'}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-3 pt-4">
@@ -402,11 +572,11 @@ export default function BookAppointmentPage() {
 
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || servicesLoading || slotsLoading}
                 className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isSubmitting ? (
-                  <LoadingSpinner label="Confirming preview..." size={16} />
+                  <LoadingSpinner label="Booking appointment..." size={16} />
                 ) : (
                   <>
                     <CalendarCheck2 size={17} strokeWidth={1.75} aria-hidden="true" />

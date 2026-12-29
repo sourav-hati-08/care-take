@@ -9,4 +9,13 @@ export default defineConfig({
     apply: 'serve',
   },
   plugins: [react(), tailwindcss()],
+  server: {
+    proxy: {
+      // Forwards /api requests to the Express backend during local dev so HTTP-only cookies stay same-origin.
+      '/api': {
+        target: 'http://localhost:5000',
+        changeOrigin: true,
+      },
+    },
+  },
 })

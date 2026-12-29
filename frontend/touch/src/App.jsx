@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { AuthProvider } from './context/AuthProvider'
 import Layout from './components/Layout'
+import { AdminRoute, CustomerRoute, GuestRoute } from './components/RouteGuards'
 import HomePage from './pages/HomePage'
 import ServicesPage from './pages/ServicesPage'
 import LoginPage from './pages/LoginPage'
@@ -9,6 +11,7 @@ import BookAppointmentPage from './pages/BookAppointmentPage'
 import MyAppointmentsPage from './pages/MyAppointmentsPage'
 import AdvisorPage from './pages/AdvisorPage'
 import NotFoundPage from './pages/NotFoundPage'
+import AdminDashboardPage from './pages/AdminDashboardPage'
 
 // Scrolls to top on route navigation, or to matching #section when present.
 function ScrollManager() {
@@ -31,19 +34,50 @@ function ScrollManager() {
 export default function App() {
   return (
     <BrowserRouter>
-      <ScrollManager />
-      <Layout>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/services" element={<ServicesPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/book" element={<BookAppointmentPage />} />
-          <Route path="/my-appointments" element={<MyAppointmentsPage />} />
-          <Route path="/advisor" element={<AdvisorPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </Layout>
+      <AuthProvider>
+        <ScrollManager />
+        <Layout>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/services" element={<ServicesPage />} />
+            <Route path="/advisor" element={<AdvisorPage />} />
+            <Route
+              path="/login"
+              element={
+                <GuestRoute>
+                  <LoginPage />
+                </GuestRoute>
+              }
+            />
+            <Route
+              path="/register"
+              element={
+                <GuestRoute>
+                  <RegisterPage />
+                </GuestRoute>
+              }
+            />
+            <Route
+              path="/book"
+              element={
+                <CustomerRoute>
+                  <BookAppointmentPage />
+                </CustomerRoute>
+              }
+            />
+            <Route
+              path="/my-appointments"
+              element={
+                <CustomerRoute>
+                  <MyAppointmentsPage />
+                </CustomerRoute>
+              }
+            />
+            <Route path="/admin" element={<AdminRoute><AdminDashboardPage /></AdminRoute>} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </Layout>
+      </AuthProvider>
     </BrowserRouter>
   )
 }

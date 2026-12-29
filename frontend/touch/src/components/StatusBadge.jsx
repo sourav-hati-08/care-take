@@ -1,4 +1,22 @@
 const STATUS_STYLES = {
+  active: {
+    label: 'Active',
+    classes:
+      'border-status-success-border bg-status-success-bg text-status-success-text',
+  },
+  available: {
+    label: 'Available',
+    classes:
+      'border-status-success-border bg-status-success-bg text-status-success-text',
+  },
+  disabled: {
+    label: 'Disabled',
+    classes: 'border-stone-border bg-sand text-ink-muted',
+  },
+  past: {
+    label: 'Past',
+    classes: 'border-stone-border bg-sand text-ink-muted',
+  },
   booked: {
     label: 'Booked',
     classes:

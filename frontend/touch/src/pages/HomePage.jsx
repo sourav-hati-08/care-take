@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   ArrowRight,
@@ -9,12 +10,17 @@ import {
   Mail,
   MapPin,
   Phone,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react'
+import Alert from '../components/Alert'
 import ImageWithFallback from '../components/ImageWithFallback'
+import LoadingSpinner from '../components/LoadingSpinner'
 import ServiceCard from '../components/ServiceCard'
-import { SALON_INFO, SAMPLE_SERVICES } from '../data/services'
+import { fetchActiveServices } from '../api/services'
+import { parseApiError } from '../api/errors'
+import { SALON_INFO } from '../data/salonInfo'
 
 const HOW_IT_WORKS_STEPS = [
   {
@@ -69,10 +75,45 @@ const WHY_CHOOSE_US = [
 
 export default function HomePage() {
   const navigate = useNavigate()
-  const popularServices = SAMPLE_SERVICES.filter((service) => service.popular).slice(
-    0,
-    3,
-  )
+  const [services, setServices] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const loadServices = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const list = await fetchActiveServices()
+      setServices(list.slice(0, 3))
+    } catch (err) {
+      setError(parseApiError(err, 'Unable to load salon services right now.').message)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    async function init() {
+      try {
+        const list = await fetchActiveServices()
+        if (active) setServices(list.slice(0, 3))
+      } catch (err) {
+        if (active) {
+          setError(
+            parseApiError(err, 'Unable to load salon services right now.')
+              .message,
+          )
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    init()
+    return () => {
+      active = false
+    }
+  }, [])
 
   const handleBookService = (service) => {
     navigate(`/book?serviceId=${service.id}`)
@@ -94,9 +135,9 @@ export default function HomePage() {
             </h1>
 
             <p className="max-w-xl text-base leading-relaxed text-ink-muted">
-              Touch Care brings hair, skin, nail, and express makeup services
-              together with clear INR pricing and simple 30-minute appointment
-              slots—so you can plan your visit without phone calls or guesswork.
+              Touch Care brings hair, skin, nail, and massage services together
+              with clear INR pricing and simple 30-minute appointment slots—so
+              you can plan your visit without phone calls or guesswork.
             </p>
 
             <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center">
@@ -141,7 +182,7 @@ export default function HomePage() {
               Popular Salon Services
             </h2>
             <p className="max-w-xl text-sm leading-relaxed text-ink-muted sm:text-base">
-              Sample services designed around focused 30-minute appointments and
+              Active services designed around focused 30-minute appointments and
               transparent whole-rupee pricing.
             </p>
           </div>
@@ -149,20 +190,44 @@ export default function HomePage() {
             to="/services"
             className="inline-flex items-center gap-1.5 text-sm font-medium text-brand transition-colors hover:text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
           >
-            View all 6 services
+            View all services
             <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {popularServices.map((service) => (
-            <ServiceCard
-              key={service.id}
-              service={service}
-              onBook={handleBookService}
-            />
-          ))}
-        </div>
+        {loading ? (
+          <div className="flex min-h-48 items-center justify-center rounded-2xl border border-stone-border bg-white p-8">
+            <LoadingSpinner label="Loading services..." size={20} className="text-ink-muted" />
+          </div>
+        ) : error ? (
+          <Alert variant="error" title="Could not load services">
+            <p>{error}</p>
+            <button
+              type="button"
+              onClick={loadServices}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-status-danger-border bg-white px-3 py-1.5 text-xs font-medium text-status-danger-text transition-colors hover:bg-status-danger-bg"
+            >
+              <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
+              Try again
+            </button>
+          </Alert>
+        ) : services.length === 0 ? (
+          <div className="rounded-2xl border border-stone-border bg-white px-6 py-12 text-center">
+            <p className="text-sm text-ink-muted">
+              No active services are available right now. Please check back soon.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {services.map((service) => (
+              <ServiceCard
+                key={service.id}
+                service={service}
+                onBook={handleBookService}
+              />
+            ))}
+          </div>
+        )}
       </section>
 
       {/* 3. How Appointment Booking Works */}
@@ -223,7 +288,7 @@ export default function HomePage() {
             <div className="overflow-hidden rounded-2xl border border-stone-border bg-white shadow-xs">
               <ImageWithFallback
                 src="/images/ai-advisor.jpg"
-                alt="Botanical skincare serums, ceramic dish, and eucalyptus arranged on cream linen"
+                alt="Warm sunlit salon interior prepared for calm beauty consultations"
                 fallbackLabel="AI Beauty Advisor Preview"
                 className="aspect-[4/3] w-full object-cover"
               />
@@ -233,7 +298,7 @@ export default function HomePage() {
           <div className="space-y-5 lg:col-span-7">
             <span className="inline-flex items-center gap-2 rounded-full border border-brand/20 bg-white px-3.5 py-1 text-xs font-medium text-brand">
               <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
-              Coming in a Future Phase
+              Unfinished Feature · Preview Only
             </span>
             <h2 className="text-2xl font-semibold leading-snug text-ink sm:text-3xl">
               Meet the AI Beauty Advisor

@@ -103,11 +103,11 @@ This is the live progress tracker for **Touch Care**. Follow the phases strictly
 
 ## Phase 5 — Admin Tools & Dashboard
 **Goal:** Full single-salon operations console for the admin.
-- [ ] Implement `GET /api/admin/appointments` (filterable by IST date and status)
-- [ ] Implement `PATCH /api/admin/appointments/:id/status` (only `booked` → `completed` after `startAt`, or `booked` → `cancelled` with `cancelledBy: "admin"`)
-- [ ] Implement `GET /api/admin/stats` (today IST count, upcoming booked, completed, cancelled, active services, completed revenue from `Appointment.servicePrice`)
-- [ ] Build `AdminLayout`, `AdminDashboardPage`, and `AdminAppointmentsPage`
-- [ ] **Done when:** All stats match MongoDB records, future appointments cannot be marked `completed`, and booked slots cannot be disabled.
+- [x] Confirm existing admin endpoints for appointments, status updates, statistics, service management, and slot availability
+- [x] Build responsive admin dashboard sections for stats, appointments, services, and slot availability
+- [x] Connect the UI to the existing `/api/admin/*` response formats with loading, error, success, and empty states
+- [x] Redirect admins to `/admin` after login and route customers to their customer destination
+- [x] **Done when:** Admin dashboard reads backend stats, prevents early completion in the UI, and hides slot disable actions for booked slots; backend remains the authorization source.
 
 ---
 
