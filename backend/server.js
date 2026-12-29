@@ -6,7 +6,13 @@ import { rateLimit } from 'express-rate-limit'
 
 import { env } from './config/env.js'
 import { connectDB } from './config/db.js'
+import { ensureDatabaseIndexes } from './modules/models/index.js'
+import { requireAllowedOrigin } from './middleware/auth.js'
+import authRoutes from './routes/auth.routes.js'
 import healthRoutes from './routes/health.routes.js'
+import serviceRoutes from './routes/service.routes.js'
+import slotRoutes from './routes/slot.routes.js'
+import appointmentRoutes from './routes/appointment.routes.js'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js'
 
 export const app = express()
@@ -26,27 +32,6 @@ const apiLimiter = rateLimit({
   },
 })
 app.use('/api', apiLimiter)
-
-
-
-
-// const { rateLimit } = require('express-rate-limit');
-
-// const limiter = rateLimit({
-//     windowMs: 15 * 60 * 1000,
-//     limit: 100,
-//     standardHeaders: 'draft-8',
-//     legacyHeaders: false
-// });
-
-// app.use(limiter);
-
-
-
-
-
-
-
 
 // Strict CORS allowlist using FRONTEND_URL (no wildcard in production)
 app.use(
@@ -71,8 +56,15 @@ app.use(express.json({ limit: '100kb' }))
 // Parse cookies sent by clients
 app.use(cookieParser())
 
-// Public API routes
+// Reject state-changing browser requests from unexpected origins (CSRF defense)
+app.use(requireAllowedOrigin)
+
+// Public & Auth API routes
 app.use('/api', healthRoutes)
+app.use('/api/auth', authRoutes)
+app.use('/api', serviceRoutes)
+app.use('/api', slotRoutes)
+app.use('/api/appointments', appointmentRoutes)
 
 // 404 not-found handler (must stay after all routes — Express 5 safe, no '*' wildcard)
 app.use(notFoundHandler)
@@ -80,11 +72,12 @@ app.use(notFoundHandler)
 // Centralized error handler (must stay last)
 app.use(errorHandler)
 
-// Start HTTP server ONLY after MongoDB connects successfully.
+// Start HTTP server ONLY after MongoDB connects and required indexes exist.
 // OPENAI_API_KEY is intentionally NOT required at startup.
 async function startServer() {
   try {
     await connectDB()
+    await ensureDatabaseIndexes()
 
     app.listen(env.port, () => {
       console.log(
