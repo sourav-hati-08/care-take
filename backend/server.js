@@ -83,9 +83,9 @@ async function startServer() {
     await connectDB()
     await ensureDatabaseIndexes()
 
-    app.listen(env.port, () => {
+    app.listen(env.port, '0.0.0.0', () => {
       console.log(
-        `Touch Care backend running in ${env.nodeEnv} mode on http://localhost:${env.port}`,
+        `Touch Care backend running in ${env.nodeEnv} mode on port ${env.port}`,
       )
     })
   } catch (error) {

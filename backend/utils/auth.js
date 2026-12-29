@@ -46,14 +46,13 @@ export function verifyAuthToken(token) {
   return jwt.verify(token, secret, { algorithms: ['HS256'] })
 }
 
-// Cookie settings for HTTP-only JWT sessions:
-// - In production (Vercel + Render cross-origin HTTPS): Secure + SameSite=None
-// - In local development (localhost HTTP): non-Secure + SameSite=Lax
+// Vercel proxies /api on the frontend origin, so the browser sees a same-origin
+// session even though Vercel forwards API requests to Render.
 export function getAuthCookieOptions() {
   return {
     httpOnly: true,
     secure: env.isProduction,
-    sameSite: env.isProduction ? 'none' : 'lax',
+    sameSite: 'lax',
     path: '/',
   }
 }

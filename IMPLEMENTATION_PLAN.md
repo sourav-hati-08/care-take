@@ -31,7 +31,7 @@ This is the live progress tracker for **Touch Care**. Follow the phases strictly
 | **5. Admin Tools** | All appointments, filters, status transitions, dashboard stats, admin UI | `Not Started` |
 | **6. AI Advisor** | OpenAI backend endpoint, Zod + DB + budget validation, advisor page | `Not Started` |
 | **7. Polish** | Responsive layout check, loading/empty/error states, accessibility review | `Not Started` |
-| **8. Deployment** | Vercel (`frontend/touch`), Render (`backend`), Atlas index check, live QA | `Not Started` |
+| **8. Deployment** | Vercel (`frontend/touch`), Render (`backend`), Atlas index check, live QA | `Prepared (not deployed)` |
 
 ---
 

@@ -17,7 +17,7 @@ flowchart LR
     AI["OpenAI API (Official JS SDK)"]
 
     Visitor --> FE
-    FE -->|"HTTPS + Axios + Bearer JWT"| BE
+    FE -->|"HTTPS + Axios + HTTP-only cookie via same-origin /api proxy"| BE
     BE -->|"Mongoose Queries + Partial Unique Index"| DB
     BE -->|"Active Catalogue + Prompt"| AI
     AI -->|"Structured JSON Output"| BE
@@ -259,7 +259,7 @@ erDiagram
 | `POST` | `/api/appointments` | Customer | Book a slot using only `{ serviceId, slotId }` |
 | `GET` | `/api/appointments/mine` | Customer | List logged-in customer's appointments |
 | `PATCH` | `/api/appointments/:id/cancel` | Customer | Cancel own future `booked` appointment (`404` if not owner) |
-| `POST` | `/api/advisor/recommend` | Customer | Get up to 3 validated AI service recommendations |
+| `POST` | `/api/ai/recommend-services` | Customer | Get up to 3 validated AI service recommendations |
 | `GET` | `/api/admin/stats` | Admin | Dashboard stats (today IST, upcoming, completed, cancelled, active services, completed revenue) |
 | `GET` | `/api/admin/services` | Admin | List all services (active and inactive) |
 | `POST` | `/api/admin/services` | Admin | Create a new service |
@@ -282,13 +282,13 @@ sequenceDiagram
     participant DB as MongoDB
 
     User->>FE: Submit login or register form
-    FE->>BE: POST /api/auth/login (or /register)
+    FE->>BE: POST /api/auth/login (or /register) through /api proxy
     BE->>BE: Zod validate input (+ strip role on register)
     BE->>DB: Find/create user (bcrypt hash/compare)
     DB-->>BE: User document
-    BE-->>FE: 200/201 { token, user (no passwordHash) }
-    FE->>FE: Store token in localStorage & set AuthContext
-    FE->>BE: Subsequent requests with Authorization: Bearer <token>
+    BE-->>FE: 200/201 { user (no passwordHash) } + HTTP-only cookie
+    FE->>FE: Set AuthContext
+    FE->>BE: Subsequent same-origin requests with cookie
     BE->>BE: requireAuth verifies JWT (+ requireAdmin checks role)
     alt Token expired or invalid
         BE-->>FE: 401 Unauthorized
@@ -296,7 +296,7 @@ sequenceDiagram
     end
 ```
 
-- On page refresh, `AuthContext` calls `GET /api/auth/me` if a token exists in `localStorage` to restore session state.
+- On page refresh, `AuthContext` calls `GET /api/auth/me`; the browser sends the HTTP-only session cookie.
 - When a logged-out user clicks **Book** on a service, redirect to `/login` preserving the target `/book?serviceId=...` route so they return cleanly after signing in.
 
 ---
@@ -310,7 +310,7 @@ sequenceDiagram
 
 ---
 
-## 8. AI Integration Architecture (`POST /api/advisor/recommend`)
+## 8. AI Integration Architecture (`POST /api/ai/recommend-services`)
 
 Single-request, stateless advisor (no chat memory, no vector DB, no agents).
 
@@ -345,8 +345,10 @@ flowchart TD
 
 | Component | Service | Key Configuration |
 |---|---|---|
-| Frontend | **Vercel** | Root directory: `frontend/touch`. Set `VITE_API_URL` (Render URL + `/api`). Add `vercel.json` rewrite so refreshing nested routes serves `index.html` instead of `404`. |
-| Backend | **Render** | Root directory: `backend`. Set `PORT`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CLIENT_URL` (exact Vercel origin), `OPENAI_API_KEY`, `OPENAI_MODEL`. |
+| Frontend | **Vercel** | Root directory: `frontend/touch`. Set `VITE_API_URL=/api`. `vercel.json` sends `/api/*` to Render before the SPA fallback serves `index.html`. |
+| Backend | **Render** | Root directory: `backend`; build `npm ci`; start `npm start`. Set `NODE_ENV=production`, `MONGODB_URI`, `JWT_SECRET`, `FRONTEND_URL` (exact Vercel origin), `OPENAI_API_KEY`, and `OPENAI_MODEL`. Render supplies `PORT`. |
 | Database | **MongoDB Atlas** | Network access configured for Render. Verify that the **partial unique index** on `Appointment.startAt` (`status: "booked"`) exists in the production database. |
 
-**Operational Note:** Render's free tier sleeps when idle, so the first API request after inactivity may take several seconds. The frontend must display clear loading states during requests. Never automatically deploy or provision paid resources without explicit user confirmation.
+**Cookie Note:** Since the browser calls `/api` on the Vercel origin, session cookies are same-origin: HTTP-only, Secure in production, and `SameSite=Lax`. `FRONTEND_URL` remains the exact browser origin used by CORS and CSRF origin checks.
+
+See [`DEPLOYMENT.md`](DEPLOYMENT.md) for the exact provider setup, environment variable values, seed/admin steps, verification checklist, and current limitations. Never automatically deploy or provision paid resources without explicit user confirmation.
