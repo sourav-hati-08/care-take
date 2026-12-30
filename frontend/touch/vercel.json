@@ -3,7 +3,8 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://bookease-api.onrender.com/api/:path*"
+      "destination": "https://care-take.onrender.com/api/:path*"
+
     },
     {
       "source": "/:path*",
